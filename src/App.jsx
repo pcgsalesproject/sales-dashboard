@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { AdminPanel } from './AdminPanel.jsx';
 import { ComposedChart, LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell, Sector, LabelList, ReferenceLine } from 'recharts';
 import * as XLSX from 'xlsx';
 
@@ -2777,6 +2778,10 @@ var App = function App() {
     _useState42 = _slicedToArray(_useState41, 2),
     isAIPanelOpen = _useState42[0],
     setIsAIPanelOpen = _useState42[1];
+  var _useStateAdminPanel = useState(false),
+    _useStateAdminPanel2 = _slicedToArray(_useStateAdminPanel, 2),
+    isAdminPanelOpen = _useStateAdminPanel2[0],
+    setIsAdminPanelOpen = _useStateAdminPanel2[1];
   var _useState43 = useState(function () {
       safeStorageRemove(AI_WEB_APP_URL_KEY);
       return DEFAULT_BOUND_WEB_APP_URL;
@@ -2820,7 +2825,8 @@ var App = function App() {
     return normalizeLockedFilters(authUser && authUser.lockedFilters ? authUser.lockedFilters : {});
   }, [authUser && JSON.stringify(authUser.lockedFilters || {})]);
   var currentUserRole = String(authUser && authUser.role || '').trim().toLowerCase();
-  var isSalesRestrictedUser = currentUserRole === 'super_admin' || currentUserRole === 'admin';
+  var isSysAdmin = currentUserRole === 'sysadmin';
+  var isSalesRestrictedUser = !isSysAdmin && (currentUserRole === 'super_admin' || currentUserRole === 'admin');
   var _useStateAuthUsername = useState(''),
     _useStateAuthUsername2 = _slicedToArray(_useStateAuthUsername, 2),
     authUsername = _useStateAuthUsername2[0],
@@ -7704,54 +7710,37 @@ var App = function App() {
       rows: rows
     };
   };
-  var callAuthWebApp = /*#__PURE__*/function () {
-    var _ref12 = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee12(mode, extraPayload) {
-      var payload, result, errorMessage;
-      return _regenerator().w(function (_context12) {
-        while (1) switch (_context12.n) {
-          case 0:
-            payload = _objectSpread({
-              mode: mode
-            }, extraPayload || {});
-            _context12.n = 1;
-            return callAppsScriptJsonp(payload, 30000).catch(function (jsonpError) {
-              console.warn('JSONP Apps Script auth failed, fallback to iframe bridge:', jsonpError);
-              return callAppsScriptBridge(payload, 30000).catch(function (bridgeError) {
-                console.warn('Iframe Apps Script auth failed:', bridgeError);
-                throw bridgeError && bridgeError.message ? bridgeError : jsonpError;
-              });
-            }).catch(function (error) {
-              var message = error && error.message ? error.message : String(error || 'เรียกระบบล็อกอินไม่สำเร็จ');
-              if (String(mode || '').trim().toLowerCase() !== 'login' && isSessionExpiredMessage(message)) {
-                forceReturnToLogin('session หมดอายุ กรุณาเข้าสู่ระบบใหม่');
-              }
-              throw error && error.message ? error : new Error(message);
-            });
-          case 1:
-            result = _context12.v;
-            if (result && result.ok) {
-              if (String(mode || '').trim().toLowerCase() === 'verify_session' && result.auth) {
-                if (result.auth.token) setAuthSessionToken(result.auth.token);
-                if (result.auth.expiresAt) setAuthSessionExpiresAt(String(result.auth.expiresAt || ''));
-                if (result.auth.user) setAuthUser(result.auth.user);
-              }
-              _context12.n = 4;
-              break;
-            }
-            errorMessage = result && result.error ? result.error : 'เรียกระบบล็อกอินไม่สำเร็จ';
-            if (String(mode || '').trim().toLowerCase() !== 'login' && isSessionExpiredMessage(errorMessage)) {
-              forceReturnToLogin('session หมดอายุ กรุณาเข้าสู่ระบบใหม่');
-            }
-            throw new Error(errorMessage);
-          case 4:
-            return _context12.a(2, result);
+  var callAuthWebApp = function callAuthWebApp(mode, extraPayload) {
+    var modeStr = String(mode || '').trim().toLowerCase();
+    var payload = _objectSpread({ mode: mode }, extraPayload || {});
+    return fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }).then(function(res) {
+      return res.json();
+    }).then(function(result) {
+      if (result && result.ok) {
+        if (modeStr === 'verify_session' && result.auth) {
+          if (result.auth.token) setAuthSessionToken(result.auth.token);
+          if (result.auth.expiresAt) setAuthSessionExpiresAt(String(result.auth.expiresAt || ''));
+          if (result.auth.user) setAuthUser(result.auth.user);
         }
-      }, _callee12);
-    }));
-    return function callAuthWebApp(_x, _x2) {
-      return _ref12.apply(this, arguments);
-    };
-  }();
+        return result;
+      }
+      var errorMessage = result && result.error ? result.error : 'เรียกระบบล็อกอินไม่สำเร็จ';
+      if (modeStr !== 'login' && isSessionExpiredMessage(errorMessage)) {
+        forceReturnToLogin('session หมดอายุ กรุณาเข้าสู่ระบบใหม่');
+      }
+      throw new Error(errorMessage);
+    }, function(fetchError) {
+      var message = fetchError && fetchError.message ? fetchError.message : 'เชื่อมต่อ auth server ไม่ได้';
+      if (modeStr !== 'login' && isSessionExpiredMessage(message)) {
+        forceReturnToLogin('session หมดอายุ กรุณาเข้าสู่ระบบใหม่');
+      }
+      throw new Error(message);
+    });
+  };
   var callAIWebApp = /*#__PURE__*/function () {
     var _ref13 = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee13(mode, questionText, contextPayload, extraPayload) {
       var result, errorMessage;
@@ -9376,7 +9365,14 @@ var App = function App() {
     name: "Check",
     size: 12,
     className: "mr-1"
-  }), "Saved"), /*#__PURE__*/React.createElement("button", {
+  }), "Saved"), isSysAdmin && /*#__PURE__*/React.createElement("button", {
+    className: "ai-launch-btn",
+    onClick: function onClick() {
+      return setIsAdminPanelOpen(true);
+    },
+    title: "จัดการผู้ใช้งาน",
+    style: { background: 'linear-gradient(135deg,rgba(124,58,237,0.18),rgba(109,40,217,0.1))', borderColor: 'rgba(124,58,237,0.35)', color: 'var(--accent)' }
+  }, "⚙️ Admin"), /*#__PURE__*/React.createElement("button", {
     className: "ai-launch-btn",
     onClick: function onClick() {
       return setIsAIPanelOpen(true);
@@ -9449,6 +9445,10 @@ var App = function App() {
     onQuickPrompt: handleAIQuickPrompt,
     isLoading: isAskingAI,
     canEditWebAppUrl: String((authUser && authUser.role) || "").trim().toLowerCase() === "admin"
+  }), /*#__PURE__*/React.createElement(AdminPanel, {
+    isOpen: isAdminPanelOpen,
+    onClose: function onClose() { return setIsAdminPanelOpen(false); },
+    authToken: authSessionToken
   }), /*#__PURE__*/React.createElement(MenuDrawer, {
     isOpen: isDrawerOpen,
     onClose: function onClose() {
